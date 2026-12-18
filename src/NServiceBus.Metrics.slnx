@@ -7,4 +7,5 @@
   <Project Path="NServiceBus.Metrics.AcceptanceTests/NServiceBus.Metrics.AcceptanceTests.csproj" />
   <Project Path="NServiceBus.Metrics.Tests/NServiceBus.Metrics.Tests.csproj" />
   <Project Path="NServiceBus.Metrics/NServiceBus.Metrics.csproj" />
+  <Project Path="TrimmedEndpoint/TrimmedEndpoint.csproj" />
 </Solution>
