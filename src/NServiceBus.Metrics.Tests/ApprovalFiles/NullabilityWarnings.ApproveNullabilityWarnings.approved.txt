@@ -1,0 +1,11 @@
+The following nullable warnings are present in NServiceBus.Metrics.csproj.
+Changes that make this list longer should not be approved.
+-----
+
+src/NServiceBus.Metrics/Extensions.cs
+  CS8625: Cannot convert null literal to non-nullable reference type.
+
+src/NServiceBus.Metrics/ProbeBuilders/ReceivePerformanceDiagnosticsBehavior.cs
+  CS8618: Non-nullable field 'MessagePulledFromQueue' must contain a non-null value when exiting constructor. Consider adding the 'required' modifier or declaring the field as nullable.
+  CS8618: Non-nullable field 'ProcessingFailure' must contain a non-null value when exiting constructor. Consider adding the 'required' modifier or declaring the field as nullable.
+  CS8618: Non-nullable field 'ProcessingSuccess' must contain a non-null value when exiting constructor. Consider adding the 'required' modifier or declaring the field as nullable.
