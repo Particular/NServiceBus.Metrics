@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using NServiceBus.Features;
@@ -47,8 +48,8 @@ configuration.RegisterMessageMutator(new ReplacesIncomingMessageInstance());
 configuration.RegisterMessageMutator(new ReplacesOutgoingMessage());
 configuration.AddSaga<OrderSaga>();
 
-// Enable metrics
-configuration.EnableMetrics();
+configuration.AddHandler<FailsOnceHandler>();
+configuration.EnableMetrics().RegisterObservers(MetricsObserver.Register);
 
 var endpoint = await Endpoint.Start(configuration);
 IMessageSession session = endpoint;
@@ -56,6 +57,10 @@ IMessageSession session = endpoint;
 // Generated handler path.
 await session.SendLocal<MyCommand>(new MyCommand { SomeValue = "hello" });
 await WaitFor(() => MyHandler.Invoked);
+
+// A failed first attempt makes the failure and retries probes report alongside the success and duration probes.
+await session.SendLocal<FailsOnceCommand>(new FailsOnceCommand());
+await WaitFor(() => FailsOnceHandler.Succeeded);
 
 // Saga start + timeout path.
 await session.SendLocal<StartOrderCommand>(new StartOrderCommand { OrderId = "order-1" });
@@ -136,6 +141,14 @@ if (!ReplacesIncomingMessageInstance.Replaced || !MyHandler.ReceivedReplacedInst
     return 6;
 }
 
+var silentProbes = MetricsObserver.ProbesThatDidNotReport(typeof(FailsOnceCommand));
+if (!FailsOnceHandler.Succeeded || !MetricsObserver.HasDurationAndSignalProbes || silentProbes.Length > 0)
+{
+    Console.Error.WriteLine($"FailsOnceHandlerSucceeded={FailsOnceHandler.Succeeded} HasDurationAndSignalProbes={MetricsObserver.HasDurationAndSignalProbes} SilentProbes={string.Join(", ", silentProbes)}");
+    return 7;
+}
+
+Console.WriteLine("METRICS-SUCCESS");
 Console.WriteLine("TRIM-VALIDATION-SUCCESS");
 return 0;
 
@@ -172,6 +185,57 @@ public class MyHandler : IHandleMessages<MyCommand>
         ReceivedReplacedInstance = message.SomeValue == "replaced";
         return Task.CompletedTask;
     }
+}
+
+[Handler]
+public class FailsOnceHandler : IHandleMessages<FailsOnceCommand>
+{
+    public static bool Succeeded;
+    static int attempts;
+
+    public Task Handle(FailsOnceCommand message, IMessageHandlerContext context)
+    {
+        if (Interlocked.Increment(ref attempts) == 1)
+        {
+            throw new InvalidOperationException("Simulated failure of the first attempt.");
+        }
+
+        Succeeded = true;
+        return Task.CompletedTask;
+    }
+}
+
+public static class MetricsObserver
+{
+    static readonly ConcurrentDictionary<string, bool> registeredProbes = new();
+    static readonly ConcurrentDictionary<(string Probe, string MessageType), bool> reports = new();
+    static bool hasDurationProbes;
+    static bool hasSignalProbes;
+
+    public static bool HasDurationAndSignalProbes => hasDurationProbes && hasSignalProbes;
+
+    public static void Register(ProbeContext context)
+    {
+        foreach (var probe in context.Durations)
+        {
+            hasDurationProbes = true;
+            registeredProbes[probe.Name] = true;
+            probe.Register((ref DurationEvent e) => reports[(probe.Name, MessageTypeName(e.MessageType))] = true);
+        }
+
+        foreach (var probe in context.Signals)
+        {
+            hasSignalProbes = true;
+            registeredProbes[probe.Name] = true;
+            probe.Register((ref SignalEvent e) => reports[(probe.Name, MessageTypeName(e.MessageType))] = true);
+        }
+    }
+
+    public static string[] ProbesThatDidNotReport(Type messageType) =>
+        [.. registeredProbes.Keys.Where(probe => !reports.ContainsKey((probe, messageType.FullName!)))];
+
+    // The probes report the enclosed message types header, which starts with the type's full name.
+    static string MessageTypeName(string? enclosedMessageTypes) => enclosedMessageTypes?.Split(',', ';')[0] ?? string.Empty;
 }
 
 public sealed class ReplacesIncomingMessageInstance : IMutateIncomingMessages
@@ -264,6 +328,8 @@ public class MyCommand : ICommand
     public string SomeValue { get; set; } = string.Empty;
 }
 
+public class FailsOnceCommand : ICommand;
+
 public class OutgoingCommand : ICommand
 {
     public string SomeValue { get; set; } = string.Empty;
@@ -322,6 +388,7 @@ public sealed class TrimmedScenarioDiagnostics
 }
 
 [JsonSerializable(typeof(MyCommand))]
+[JsonSerializable(typeof(FailsOnceCommand))]
 [JsonSerializable(typeof(OutgoingCommand))]
 [JsonSerializable(typeof(UnobtrusiveCommand))]
 [JsonSerializable(typeof(UnregisteredMessage))]

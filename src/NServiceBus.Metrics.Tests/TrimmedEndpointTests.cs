@@ -36,6 +36,7 @@ public class TrimmedEndpointTests
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(runResult.ExitCode, Is.Zero, $"Trimmed endpoint failed:{Environment.NewLine}{runResult.Output}");
+                Assert.That(runResult.Output, Does.Contain("METRICS-SUCCESS"));
                 Assert.That(runResult.Output, Does.Contain("TRIM-VALIDATION-SUCCESS"));
             }
         }
@@ -89,6 +90,7 @@ public class TrimmedEndpointTests
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(runResult.ExitCode, Is.Zero, $"NativeAOT endpoint failed:{Environment.NewLine}{runResult.Output}");
+                Assert.That(runResult.Output, Does.Contain("METRICS-SUCCESS"));
                 Assert.That(runResult.Output, Does.Contain("TRIM-VALIDATION-SUCCESS"));
             }
         }
